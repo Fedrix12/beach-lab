@@ -3330,8 +3330,8 @@ function mobAutoType(L){
 const mobTypeJoin=(a,b)=>{const p=[a,b].some(x=>x==='pol'||x==='both'),f=[a,b].some(x=>x==='fondo'||x==='both');return p&&f?'both':p?'pol':f?'fondo':null};
 function mobRulesAt(d){const R=M_().ruleSets;let r=R[0];for(const x of R)if(x.from<=d)r=x;return r.rules}
 // Che giornata è: allenamenti caricati, settimana tipo (oggi e futuro) e scelte a mano
-function mobDayInfo(d,L,td){
-  const M=M_(),o=M.days[d]||{},wi=(new Date(d+'T12:00:00').getDay()+6)%7,W=M.week&&M.week.on&&d>=td?(M.week.d[wi]||null):null;
+function mobDayInfo(d,L,td,pred){
+  const M=M_(),o=M.days[d]||{},wi=(new Date(d+'T12:00:00').getDay()+6)%7,W=d>=td&&pred?pred(d):null;
   const auto=d<=td?mobAutoType(L):null,wt=W&&W.type&&W.type!=='none'?W.type:null;
   let type,src;
   if(o.type){type=o.type;src='manuale'}else if(auto&&d===td&&wt){type=mobTypeJoin(auto,wt);src=type===auto?'allenamenti':'misto'}
@@ -3358,10 +3358,10 @@ function mobRuleText(r){
 function mobPlan(to){
   mobInit();const M=M_(),byDay={};S.sessions.forEach(s=>(byDay[s.date]||(byDay[s.date]=[])).push(s));
   const td=today(),keys=[...Object.keys(byDay),...Object.keys(M.days),td];if(M.anchor)keys.push(M.anchor.date);
-  const out={},K=mobKinds(),p={};K.forEach(k=>p[k]=0);
+  const out={},K=mobKinds(),p={},pred=mobPredictor(byDay,td);K.forEach(k=>p[k]=0);
   let d=keys.sort()[0];
   for(;d<=to;d=addDays(d,1)){
-    const o=M.days[d]||{},I=mobDayInfo(d,byDay[d]||[],td),rules=mobRulesAt(d),slots={};
+    const o=M.days[d]||{},I=mobDayInfo(d,byDay[d]||[],td,pred),rules=mobRulesAt(d),slots={};
     if(M.anchor&&M.anchor.date===d)for(const k of K){const i=mobRot(k).findIndex(x=>x.id===M.anchor[k]);if(i>=0)p[k]=i}
     for(const k of K){if(!mobMatch(rules[k],I))continue;const R=mobRot(k);if(!R.length&&!o[k])continue;
       let sh=o[k]?mobSheet(o[k]):null;
@@ -3388,19 +3388,19 @@ function mobSlotsHTML(d,P,edit){
 }
 function mobDayDesc(x){
   if(!x)return'';const t=`<b class="text-slate-100">${MOBTYPE[x.type][0]}</b> · ${x.gym?'con i pesi':'senza pesi'}`;
-  const src={manuale:'scelto a mano',allenamenti:'dagli allenamenti caricati',misto:'allenamenti caricati + settimana tipo',settimana:'previsto dalla settimana tipo'}[x.src]||'';
+  const src={manuale:'scelto a mano',allenamenti:'dagli allenamenti caricati',misto:'allenamenti caricati + schema',settimana:'previsto dallo schema'}[x.src]||'';
   return t+(src?` <span class="mut">(${src})</span>`:'');
 }
 function mobDayCtlHTML(d,x){
   return `<div class="flex flex-wrap gap-x-4 gap-y-2 items-end mt-2">
-    <div><div class="lbl mb-1">Lavoro</div><div class="seg">${['fondo','pol','both','none'].map(k=>`<button class="${x&&x.manualType&&x.type===k?'on':''}" onclick="mobDaySet('${d}','type','${k}')">${MOBTYPE[k][0]}</button>`).join('')}<button class="${!x||!x.manualType?'on':''}" onclick="mobDaySet('${d}','type',null)">Auto</button></div></div>
-    <div><div class="lbl mb-1">Pesi</div><div class="seg"><button class="${x&&x.manualGym&&x.gym?'on':''}" onclick="mobDaySet('${d}','gym',true)">Sì</button><button class="${x&&x.manualGym&&!x.gym?'on':''}" onclick="mobDaySet('${d}','gym',false)">No</button><button class="${!x||!x.manualGym?'on':''}" onclick="mobDaySet('${d}','gym',null)">Auto</button></div></div></div>`;
+    <div><div class="lbl mb-1">Lavoro</div><div class="seg" style="flex-wrap:wrap;overflow:visible">${['fondo','pol','both','none'].map(k=>`<button class="${x&&x.manualType&&x.type===k?'on':''}" onclick="mobDaySet('${d}','type','${k}')">${MOBTYPE[k][0]}</button>`).join('')}<button class="${!x||!x.manualType?'on':''}" onclick="mobDaySet('${d}','type',null)">Auto</button></div></div>
+    <div><div class="lbl mb-1">Pesi</div><div class="seg" style="flex-wrap:wrap;overflow:visible"><button class="${x&&x.manualGym&&x.gym?'on':''}" onclick="mobDaySet('${d}','gym',true)">Sì</button><button class="${x&&x.manualGym&&!x.gym?'on':''}" onclick="mobDaySet('${d}','gym',false)">No</button><button class="${!x||!x.manualGym?'on':''}" onclick="mobDaySet('${d}','gym',null)">Auto</button></div></div></div>`;
 }
 function mobNextHTML(P){
   const td=today(),n=P._next||(()=>null),t=P[td],K=mobKinds(),rules=mobRulesAt(td);
   return `<div class="grid md:grid-cols-2 gap-3">
     <div class="card" style="border-color:#155e75"><div class="lbl mb-1">Oggi</div><div class="text-sm mb-2">${mobDayDesc(t)}</div>
-      ${t&&Object.keys(t.slots).length?mobSlotsHTML(td,P,true):`<div class="text-sm mut mb-1">Nessuna scheda per oggi con le regole attuali${t&&!t.src?'. Se oggi ti alleni, scegli qui sotto il tipo di giornata, oppure compila la settimana tipo':''}.</div>`}
+      ${t&&Object.keys(t.slots).length?mobSlotsHTML(td,P,true):`<div class="text-sm mut mb-1">Nessuna scheda per oggi con le regole attuali${t&&!t.src?'. Se oggi ti alleni, scegli qui sotto il tipo di giornata, oppure imposta lo schema degli allenamenti':''}.</div>`}
       ${mobDayCtlHTML(td,t)}</div>
     <div class="card"><div class="lbl mb-2">Prossime schede di ogni categoria</div>
       ${K.map(k=>`<div class="text-sm mb-2"><b style="color:${MOBK[k].col}">${MOBK[k].ic} ${esc(MOBK[k].l)}:</b> ${esc(n(k)?.name||'—')} <span class="mut">· ${mobRuleText(rules[k])}</span></div>`).join('')}
@@ -3422,7 +3422,7 @@ function mobCalHTML(P){
     h+=`<div class="calcell ${inM?'':'out'} ${d===td?'today':''} ${sd===d?'sel':''}" style="min-height:74px" onclick="S.ui.mobDay='${d}';render()">
       <div class="flex items-center gap-1 w-full"><span class="dnum">${+d.slice(8)}</span>${x&&x.type!=='none'?`<span class="text-[9px] font-bold px-1 rounded" style="background:${T[1]}33;color:${T[1]};${pv?'opacity:.7;border:1px dashed '+T[1]:''}" title="${T[0]}${x.manualType?' (scelto a mano)':pv?' (previsto)':''}">${x.type==='fondo'?'F':x.type==='pol'?'P':'F+P'}${x.manualType?'*':''}</span>`:''}${x&&x.gym?`<span class="text-[10px]" title="Pesi${x.manualGym?' (scelto a mano)':''}">🏋</span>`:''}</div>
       <div class="flex flex-col gap-0.5 mt-1 min-w-0">${x?Object.entries(x.slots).map(([k,v])=>`<span class="hidden md:block">${mobChip(k,v.sh,v.skip)}</span><span class="md:hidden text-[10px] leading-tight" style="color:${MOBK[k].col};${v.skip?'text-decoration:line-through':''}">${MOBK[k].pre==='C'?'C':MOBK[k].pre[0]}${esc(mobShort(v.sh))}</span>`).join(''):''}</div></div>`});
-  h+=`</div><div class="text-xs mut mt-2">F = fondo, P = polarizzato, 🏋 = pesi. Riconosciuti dagli allenamenti caricati; tratteggiato = previsto dalla settimana tipo; * = scelto a mano. Le schede barrate sono state saltate e passano al prossimo giorno in cui sono previste. Tocca un giorno per cambiarlo.</div>`;
+  h+=`</div><div class="text-xs mut mt-2">F = fondo, P = polarizzato, 🏋 = pesi. Riconosciuti dagli allenamenti caricati; tratteggiato = previsto dallo schema; * = scelto a mano. Le schede barrate sono state saltate e passano al prossimo giorno in cui sono previste. Tocca un giorno per cambiarlo.</div>`;
   if(sd){const x=P[sd],L=S.sessions.filter(s=>s.date===sd);
     h+=`<div class="card mt-3" style="border-color:#155e75"><div class="flex items-center justify-between mb-2"><h3 class="font-bold text-lg capitalize">${dayLabel(sd)} ${sd.slice(0,4)}</h3><button class="btn btn-sm" onclick="S.ui.mobDay=null;render()">✕</button></div>
       <div class="text-sm mut mb-1">${L.length?'Allenamenti: '+L.map(s=>CAT[sessCat(s)].icon+' '+esc(derive(s).label)).join(' · '):'Nessun allenamento caricato'}</div>
@@ -3478,14 +3478,87 @@ function mobKindNew(){const M=M_(),id='k'+uid().slice(0,6),n=M.kinds.length;
 function mobKindDel(id){const M=M_(),kd=M.kinds.find(x=>x.id===id);if(!confirm(`Eliminare la categoria "${kd.l}" e tutte le sue schede?`))return;
   M.kinds=M.kinds.filter(x=>x!==kd);M.sheets=M.sheets.filter(x=>x.kind!==id);M.ruleSets.forEach(x=>delete x.rules[id]);if(S.ui.mobDraft)delete S.ui.mobDraft.rules[id];
   for(const d in M.days){delete M.days[d][id];if(M.days[d].skip)delete M.days[d].skip[id]}if(M.anchor)delete M.anchor[id];mobInit();return mobSave()}
-// ---- settimana tipo
-function mobWeekHTML(){const W=M_().week;
-  return `<label class="text-sm flex items-center gap-2 mb-3"><input type="checkbox" ${W.on?'checked':''} onchange="M_().week.on=this.checked;mobSave()"> Usa la settimana tipo per prevedere oggi e i prossimi giorni</label>
-    <div class="grid gap-2 items-center" style="grid-template-columns:auto minmax(0,1fr) auto;max-width:520px">${GGS.map((g,i)=>{const o=W.d[i]||{};return `<b class="text-sm w-10">${g}</b>
-      <select class="inp" onchange="mobWk(${i},'type',this.value)">${['none','fondo','pol','both'].map(k=>`<option value="${k}" ${(o.type||'none')===k?'selected':''}>${MOBTYPE[k][0]}</option>`).join('')}</select>
-      <label class="text-sm flex items-center gap-2"><input type="checkbox" ${o.gym?'checked':''} onchange="mobWk(${i},'gym',this.checked)"> Pesi</label>`}).join('')}</div>
-    <p class="text-xs mut mt-3">Per i giorni passati contano solo gli allenamenti caricati. Per oggi l'app unisce quello che hai già caricato con quello che prevede la settimana tipo (per esempio steady state fatto al mattino e polarizzato previsto al pomeriggio). Se una settimana va diversamente, correggi il singolo giorno dal calendario.</p>`}
-function mobWk(i,f,v){const d=M_().week.d,o=d[i]||(d[i]={});o[f]=v;return mobSave()}
+// ---- schema degli allenamenti: ciclo alternato (es. polarizzato / fondo) o settimana tipo
+const mobWdOf=d=>(new Date(d+'T12:00:00').getDay()+6)%7;
+function mobWeekInit(){const W=M_().week;
+  if(!W.mode)W.mode='cycle';
+  if(!W.cycle)W.cycle={steps:[{type:'pol'},{type:'fondo'}],rest:[],gymMode:'wd',gymWd:[],auto:true,anchor:null};
+  return W;
+}
+// Restituisce una funzione d → {type,gym} per oggi e i giorni futuri (null se lo schema è spento)
+function mobPredictor(byDay,td){
+  const W=mobWeekInit();if(!W.on)return()=>null;
+  if(W.mode!=='cycle')return d=>W.d[mobWdOf(d)]||null;
+  const C=W.cycle,st=C.steps||[],L=st.length;if(!L)return()=>null;
+  const rest=new Set(C.rest||[]),known=d=>{const o=M_().days[d]||{};return o.type||mobAutoType(byDay[d]||[])};
+  let a=null;
+  if(C.auto!==false){
+    // ultimo giorno passato con un allenamento riconosciuto; tra le posizioni possibili nel ciclo sceglie quella più coerente con i giorni precedenti
+    const hist=[];let f=-1;for(let i=1;i<=90;i++){const d=addDays(td,-i);if(rest.has(mobWdOf(d)))continue;const t=known(d);hist.push([d,t]);if(f<0&&t&&t!=='none')f=hist.length-1;if(f>=0&&hist.length>f+L*2)break}
+    if(f>=0){let best=null;
+      for(let k=0;k<L;k++){if(st[k].type!==hist[f][1])continue;let sc=0;for(let j=f+1;j<hist.length;j++){const t=hist[j][1];if(!t)continue;const s=st[((k-(j-f))%L+L)%L].type;if(s===t)sc++;else if(t!=='none')sc--}
+        if(!best||sc>best.sc)best={k,sc}}
+      if(best)a={date:hist[f][0],step:best.k,src:'auto'}}
+  }
+  if(C.anchor&&C.anchor.date<td&&(!a||C.anchor.date>=a.date))a={...C.anchor,src:'manuale'};
+  if(C.anchor&&C.anchor.date>=td&&!a)a={date:addDays(C.anchor.date,-1),step:(C.anchor.step-1+L)%L,src:'manuale',virt:true};
+  if(!a)a={date:addDays(td,-1),step:L-1,src:'inizio',virt:true};
+  const fut=C.anchor&&C.anchor.date>=td?C.anchor:null;
+  const fn=d=>{
+    const wi=mobWdOf(d);if(d<=a.date)return null;
+    if(rest.has(wi))return{type:'none',gym:C.gymMode==='wd'&&(C.gymWd||[]).includes(wi)};
+    let from=a.date,step=a.step;if(fut&&d>=fut.date){from=addDays(fut.date,-1);step=(fut.step-1+L)%L}
+    let n=0;for(let x=addDays(from,1);x<=d;x=addDays(x,1))if(!rest.has(mobWdOf(x)))n++;
+    const s=st[(step+n)%L];return{type:s.type,gym:C.gymMode==='cycle'?!!s.gym:(C.gymWd||[]).includes(wi),step:(step+n)%L};
+  };
+  fn.anchor=a;return fn;
+}
+function mobWeekHTML(){
+  const W=mobWeekInit(),C=W.cycle,td=today(),byDay={};S.sessions.forEach(s=>(byDay[s.date]||(byDay[s.date]=[])).push(s));
+  const pred=mobPredictor(byDay,td),ty=k=>MOBTYPE[k][0];
+  const mode=`<div class="seg mb-3" style="flex-wrap:wrap;overflow:visible"><button class="${W.mode==='cycle'?'on':''}" onclick="mobWkSet('mode','cycle')">Alternanza a ciclo</button><button class="${W.mode==='week'?'on':''}" onclick="mobWkSet('mode','week')">Settimana tipo</button></div>`;
+  const chips=(arr,fn)=>`<div class="seg" style="flex-wrap:wrap;overflow:visible">${GGS.map((g,i)=>`<button class="${(arr||[]).includes(i)?'on':''}" onclick="${fn}(${i})">${g}</button>`).join('')}</div>`;
+  let body;
+  if(W.mode==='cycle'){
+    const a=pred.anchor||{src:'off'};
+    body=`<p class="text-sm mb-3">Il ciclo si ripete giorno dopo giorno, indipendentemente dal giorno della settimana: con <b>Polarizzato → Fondo</b> dopo un polarizzato viene un fondo e poi di nuovo un polarizzato.</p>
+      <div class="lbl mb-1">Giorni del ciclo</div>
+      <div class="space-y-2 mb-2" style="max-width:560px">${C.steps.map((s,i)=>`<div class="flex flex-wrap gap-2 items-center"><b class="text-sm w-16">Giorno ${i+1}</b>
+        <select class="inp" style="flex:1 1 160px" onchange="mobCyStep(${i},'type',this.value)">${['pol','fondo','both','none'].map(k=>`<option value="${k}" ${s.type===k?'selected':''}>${ty(k)}</option>`).join('')}</select>
+        ${C.gymMode==='cycle'?`<label class="text-sm flex items-center gap-2"><input type="checkbox" ${s.gym?'checked':''} onchange="mobCyStep(${i},'gym',this.checked)"> Pesi</label>`:''}
+        <button class="btn btn-sm" ${C.steps.length<2?'disabled':''} onclick="mobCyDel(${i})" aria-label="Togli giorno ${i+1}">✕</button></div>`).join('')}</div>
+      <button class="btn btn-sm mb-4" onclick="mobCyAdd()">+ Aggiungi un giorno al ciclo</button>
+      <div class="grid md:grid-cols-2 gap-4">
+        <div><div class="lbl mb-1">Riposo fisso</div>${chips(C.rest,'mobCyRest')}<div class="text-xs mut mt-1">Il ciclo salta questi giorni e riprende da dove era rimasto.</div></div>
+        <div><div class="lbl mb-1">Pesi</div><select class="inp mb-2" onchange="mobCySet('gymMode',this.value)"><option value="wd" ${C.gymMode!=='cycle'?'selected':''}>In giorni fissi della settimana</option><option value="cycle" ${C.gymMode==='cycle'?'selected':''}>Seguono il ciclo</option></select>
+          ${C.gymMode!=='cycle'?chips(C.gymWd,'mobCyGym'):'<div class="text-xs mut">Segna "Pesi" sui giorni del ciclo qui sopra.</div>'}</div></div>
+      <div class="mt-4"><label class="text-sm flex items-center gap-2"><input type="checkbox" ${C.auto!==false?'checked':''} onchange="mobCySet('auto',this.checked)"> Riallinea da solo con gli allenamenti caricati</label>
+        <div class="text-xs mut mt-1">${a.src==='auto'?`Ora il ciclo riparte da: <b class="text-slate-200">${dayLabel(a.date)}</b>, ${ty(C.steps[a.step].type).toLowerCase()} (giorno ${a.step+1} del ciclo), riconosciuto dagli allenamenti caricati.`:a.src==='manuale'?`Ciclo impostato a mano: ${dayLabel(C.anchor.date)} = giorno ${C.anchor.step+1}.`:a.src==='off'?'Attiva lo schema qui sopra per vedere da dove riparte il ciclo.':'Nessun allenamento recente riconosciuto: il ciclo parte da oggi con il giorno 1. Impostalo qui sotto se serve.'}</div>
+        <div class="flex flex-wrap gap-2 items-end mt-2"><label class="flex flex-col gap-1"><span class="lbl">Il giorno</span><input type="date" id="cyD" class="inp" value="${C.anchor?.date||td}"></label>
+          <label class="flex flex-col gap-1"><span class="lbl">è il</span><select id="cyS" class="inp">${C.steps.map((s,i)=>`<option value="${i}" ${C.anchor&&C.anchor.step===i?'selected':''}>giorno ${i+1} (${ty(s.type).toLowerCase()})</option>`).join('')}</select></label>
+          <button class="btn btn-sm" onclick="mobCyAnchor()">Imposta</button>${C.anchor?`<button class="btn btn-sm" onclick="mobCySet('anchor',null)">Togli</button>`:''}</div>
+        <div class="text-xs mut mt-1">Serve quando cambia qualcosa (gara, viaggio, raduno) e vuoi dire tu da dove riparte il ciclo. Gli allenamenti caricati dopo quel giorno hanno comunque la precedenza.</div></div>`;
+  }else{
+    body=`<div class="grid gap-2 items-center" style="grid-template-columns:auto minmax(0,1fr) auto;max-width:520px">${GGS.map((g,i)=>{const o=W.d[i]||{};return `<b class="text-sm w-10">${g}</b>
+      <select class="inp" onchange="mobWk(${i},'type',this.value)">${['none','fondo','pol','both'].map(k=>`<option value="${k}" ${(o.type||'none')===k?'selected':''}>${ty(k)}</option>`).join('')}</select>
+      <label class="text-sm flex items-center gap-2"><input type="checkbox" ${o.gym?'checked':''} onchange="mobWk(${i},'gym',this.checked)"> Pesi</label>`}).join('')}</div>`;
+  }
+  const prev=W.on?`<div class="mt-4"><div class="lbl mb-1">Previsione dei prossimi giorni</div><div class="flex flex-wrap gap-1.5">${Array.from({length:10},(_,i)=>addDays(td,i)).map(d=>{const p=pred(d);const t=p?p.type:'none',c=MOBTYPE[t][1];
+      return `<span class="chip" style="border-left-color:${c}"><span class="capitalize">${i18day(d)}</span> · ${ty(t)}${p&&p.gym?' 🏋':''}</span>`}).join('')}</div></div>`:'';
+  return `<label class="text-sm flex items-center gap-2 mb-3"><input type="checkbox" ${W.on?'checked':''} onchange="mobWkSet('on',this.checked)"> Usa lo schema per prevedere oggi e i prossimi giorni</label>${mode}${body}${prev}
+    <p class="text-xs mut mt-3">Per i giorni passati contano solo gli allenamenti caricati. Per oggi l'app unisce quello che hai già caricato con quello che prevede lo schema. Un singolo giorno diverso si corregge dal calendario.</p>`;
+}
+const i18day=d=>{const x=new Date(d+'T12:00:00');return GGS[mobWdOf(d)]+' '+x.getDate()};
+function mobWkSet(f,v){mobWeekInit()[f]=v;return mobSave()}
+function mobWk(i,f,v){const d=mobWeekInit().d,o=d[i]||(d[i]={});o[f]=v;return mobSave()}
+function mobCySet(f,v){mobWeekInit().cycle[f]=v;return mobSave()}
+function mobCyStep(i,f,v){mobWeekInit().cycle.steps[i][f]=v;return mobSave()}
+function mobCyAdd(){const C=mobWeekInit().cycle;C.steps.push({type:'fondo'});return mobSave()}
+function mobCyDel(i){const C=mobWeekInit().cycle;C.steps.splice(i,1);if(C.anchor&&C.anchor.step>=C.steps.length)C.anchor=null;return mobSave()}
+const mobTog=(arr,i)=>(arr||[]).includes(i)?arr.filter(x=>x!==i):[...(arr||[]),i].sort((a,b)=>a-b);
+function mobCyRest(i){const C=mobWeekInit().cycle;C.rest=mobTog(C.rest,i);if(C.rest.length>=7){C.rest.pop();return toast('Lascia almeno un giorno di allenamento','bad')}return mobSave()}
+function mobCyGym(i){const C=mobWeekInit().cycle;C.gymWd=mobTog(C.gymWd,i);return mobSave()}
+function mobCyAnchor(){const d=$('#cyD').value,s=+$('#cyS').value;if(!d)return toast('Scegli il giorno','bad');mobWeekInit().cycle.anchor={date:d,step:s};toast('Ciclo riallineato');return mobSave()}
 // ---- editor schede
 function mobSheetsHTML(k){
   const L=M_().sheets.filter(x=>x.kind===k);
@@ -3515,12 +3588,12 @@ function vMob(){
   mobInit();
   const end=monthGrid(S.ui.mobMonth||today().slice(0,7)).slice(-1)[0],P0=mobPlan(today()),P=end>today()?mobPlan(end):P0;
   const det=(id,title,inner,open)=>`<details class="card mb-4" ${S.ui.mobSec[id]??open?'open':''} ontoggle="S.ui.mobSec['${id}']=this.open"><summary class="font-bold text-lg cursor-pointer">${title}</summary><div class="mt-3">${inner}</div></details>`;
-  return H('Stretching & Schede complementari','Ogni categoria di schede ha le sue regole (in quali giornate si fa) e la sua rotazione. Il tipo di giornata viene letto dagli allenamenti caricati o dalla settimana tipo.')+
-    (mobPh()?`<div class="warnbox text-sm mb-4">Dal telefono consulti e basta: regole, settimana tipo e correzioni dei giorni falle dal computer, altrimenti vengono sovrascritte alla prossima sincronizzazione.</div>`:'')+
+  return H('Stretching & Schede complementari','Ogni categoria di schede ha le sue regole (in quali giornate si fa) e la sua rotazione. Il tipo di giornata viene letto dagli allenamenti caricati o previsto dallo schema degli allenamenti.')+
+    (mobPh()?`<div class="warnbox text-sm mb-4">Dal telefono consulti e basta: regole, schema e correzioni dei giorni falle dal computer, altrimenti vengono sovrascritte alla prossima sincronizzazione.</div>`:'')+
     `<div class="mb-4">${mobNextHTML(P0)}</div>`+
     det('cal','📅 Calendario delle schede',mobCalHTML(P),true)+
     det('rules','⚙️ Regole: quando si fa ogni scheda',mobRulesHTML(),false)+
-    det('week','🗓️ Settimana tipo',mobWeekHTML(),false)+
+    det('week','🗓️ Schema degli allenamenti (alternanza)',mobWeekHTML(),false)+
     mobKinds().map(k=>det(k,`${MOBK[k].ic} Schede ${esc(MOBK[k].l.toLowerCase())}`,`<p class="text-xs mut mb-2">L'ordine delle schede (frecce ↑↓) è l'ordine della rotazione. Le schede "fuori rotazione" restano disponibili da scegliere a mano in un giorno.</p>`+mobSheetsHTML(k),false)).join('');
 }
 
