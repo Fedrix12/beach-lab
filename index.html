@@ -557,6 +557,7 @@ function runMigrations(){
   if(!M.workoutsV1){DEFAULT_WORKOUTS.forEach(w=>{if(!S.settings.workouts.some(x=>x.id===w.id))S.settings.workouts.push({...w})});M.workoutsV1=1}
   if(!M.workoutsV2){const ids=['r3x6000','r4x5000','r5x4000','r7x3000','r10x2000p','r13x1500','r16x1000','r16x750','r10x2000ss'];S.settings.workouts.forEach(w=>{if(ids.includes(w.id)&&w.machine==='row')w.machine='both'});M.workoutsV2=1}
   if(!M.runV1){const mb=S.settings.mob;if(mb&&!mb.sheets.some(x=>x.kind==='runtech'))mb.sheets.push({"id": "t1", "kind": "runtech", "name": "Tecnica di corsa 1", "short": "1", "inRot": false, "items": [{"name": "Skip A", "dose": "2 x 20 m"}, {"name": "Skip B", "dose": "2 x 20 m"}, {"name": "Calciata", "dose": "2 x 20 m"}, {"name": "Andature laterali", "dose": "2 x 20 m"}, {"name": "Balzi alternati", "dose": "2 x 20 m"}, {"name": "Allunghi progressivi", "dose": "4 x 60 m"}, {"name": "Scatti", "dose": "6 x 30 m"}]});M.runV1=1}
+  if(!M.mobRulesV1){if(S.settings.mob){mobInit();const R=S.settings.mob.ruleSets;if(R.length===1)R.push({from:'2026-12-20',rules:mobClone(MOB_RULES_NEW)})}M.mobRulesV1=1}
   if(!M.moodV2){Object.entries(S.settings.days||{}).forEach(([d,o])=>{if(!o.mood)return;const L=S.sessions.filter(s=>s.date===d);if(L.length===1&&!L[0].mood){L[0].mood=o.mood;changed.add(L[0])}delete o.mood;if(!Object.keys(o).length)delete S.settings.days[d]});M.moodV2=1}
   // esercizi fuori scheda che ora corrispondono a un nome alternativo noto
   S.sessions.filter(s=>s.kind==='gym').forEach(s=>{const t=tplById(s.templateId);if(!t)return;const used=new Set(s.exercises.map(e=>e.canon).filter(Boolean));
@@ -1862,7 +1863,7 @@ function readinessHTML(){
   const LV=[['Pronto','#34d399','I segnali sono nella tua norma.'],['Recupero parziale','#fbbf24','Qualche segnale sotto la tua norma: il programma non cambia, gestisci i margini.'],['Fatica accumulata','#f87171','Più segnali sotto la norma insieme: il programma non cambia, ma oggi conta come lo gestisci.']];
   const zm=S.settings.zoneMax,ssCap=R.level===2?zm[1]-8:zm[1]-5;
   const lv=R.level<0?null:LV[R.level];
-  const type=mp&&mp.type;const isT=k=>type&&(type===k||type==='both');
+  const type=mp&&mp.type;const isT=k=>!!mp&&(k==='pesi'?!!mp.gym:!!type&&(type===k||type==='both'));
   const rows=R.level<0?[]:[
     ['pol','Polarizzati al remo',R.level===0?'Via libera: punta al tuo best di giornata.':`Il tuo best di giornata, come sempre. Riscaldamento di 5–10' in più e progressivo. Se oggi il best è un po' sotto il solito, è il recupero che parla, non un passo indietro.`],
     ['fondo','Steady state',R.level===0?'Intensità come da programma.':`Resta nella parte bassa della zona: FC sotto i ${ssCap} bpm (la tua Z2 arriva a ${zm[1]}).`],
@@ -3298,85 +3299,193 @@ afterRender.session=()=>{
 // STRETCHING & SCHEDE COMPLEMENTARI
 // =====================================================================
 const MOBK={stretch:{l:'Stretching',ic:'🧘',col:'#2dd4bf',pre:'Str'},core:{l:'Core',ic:'🎯',col:'#f472b6',pre:'Core'},compl:{l:'Complementari',ic:'💪',col:'#fbbf24',pre:'C'},runtech:{l:'Tecnica di corsa',ic:'🏃',col:'#fb923c',pre:'T'}};
-const MOBTYPE={fondo:['Fondo','#38bdf8',['stretch']],pol:['Polarizzato','#f87171',['core','compl']],both:['Fondo + Polarizzato','#c084fc',['stretch','core','compl']],none:['Nessuna scheda','#64748b',[]]};
+const MOBTYPE={fondo:['Fondo','#38bdf8'],pol:['Polarizzato','#f87171'],both:['Fondo + Polarizzato','#c084fc'],none:['Riposo','#64748b']};
+const MOB_KIND0=[{id:'stretch',l:'Stretching',ic:'🧘',col:'#2dd4bf',pre:'Str'},{id:'core',l:'Core',ic:'🎯',col:'#f472b6',pre:'Core'},{id:'compl',l:'Complementari',ic:'💪',col:'#fbbf24',pre:'C'}];
+const MOB_RULES_OLD={stretch:{on:true,work:'fondo',gym:'any'},core:{on:true,work:'pol',gym:'any'},compl:{on:true,work:'pol',gym:'any'}};
+const MOB_RULES_NEW={stretch:{on:true,work:'pol',gym:'any'},core:{on:true,work:'train',gym:'no'},compl:{on:true,work:'train',gym:'no'}};
+// [etichetta nel menu, frase per i riassunti]
+const MOBWORK={pol:['Giorni con un polarizzato','nei giorni con un polarizzato'],fondo:['Giorni con uno steady state','nei giorni con uno steady state'],onlyfondo:['Solo steady state, senza polarizzato','nei giorni di solo steady state'],train:['Tutti i giorni di allenamento','in tutti i giorni di allenamento'],all:['Tutti i giorni, anche di riposo','tutti i giorni']};
+const MOBGYM={any:['Con o senza pesi',''],no:['Solo nei giorni senza pesi','senza pesi'],yes:['Solo nei giorni con i pesi','con i pesi']};
+const MOBCOLS=['#818cf8','#34d399','#a3e635','#38bdf8','#f87171','#e879f9'];
 const M_=()=>S.settings.mob;
+const mobClone=o=>JSON.parse(JSON.stringify(o));
+function mobInit(){const M=M_();if(!M)return;
+  if(!M.kinds)M.kinds=mobClone(MOB_KIND0);
+  if(!M.ruleSets||!M.ruleSets.length)M.ruleSets=[{from:'2000-01-01',rules:mobClone(MOB_RULES_OLD)}];
+  if(!M.week)M.week={on:false,d:{}};
+  for(const k of Object.keys(MOBK))if(k!=='runtech'&&!M.kinds.some(x=>x.id===k))delete MOBK[k];
+  M.kinds.forEach(x=>MOBK[x.id]={l:x.l,ic:x.ic,col:x.col,pre:x.pre||x.l.slice(0,3)});
+}
+const mobKinds=()=>{mobInit();return M_().kinds.map(x=>x.id)};
 const mobSheet=id=>M_().sheets.find(x=>x.id===id);
 const mobRot=k=>M_().sheets.filter(x=>x.kind===k&&x.inRot);
 const mobShort=sh=>sh?(sh.short||sh.name.split(' ').pop()):'?';
 const mobChip=(k,sh,skip)=>`<span class="chip" style="border-left-color:${MOBK[k].col};${skip?'text-decoration:line-through;opacity:.55':''}">${MOBK[k].ic} ${MOBK[k].pre} ${esc(mobShort(sh))}</span>`;
+const mobPh=()=>{try{return syOn()&&syRole()==='phone'}catch(e){return false}};
 function mobAutoType(L){
   if(L.some(s=>(s.kind==='row'||s.kind==='bike')&&['pol','max'].includes(derive(s).cls?.pat?.cat)))return'pol';
   if(L.some(s=>s.kind!=='gym'&&!isTech(s)))return'fondo';
   return null;
 }
-// Calcola l'alternanza giorno per giorno: ogni scheda svolta fa avanzare la rotazione,
-// una scheda saltata passa al giorno successivo dello stesso tipo, una scelta manuale riallinea la sequenza.
+const mobTypeJoin=(a,b)=>{const p=[a,b].some(x=>x==='pol'||x==='both'),f=[a,b].some(x=>x==='fondo'||x==='both');return p&&f?'both':p?'pol':f?'fondo':null};
+function mobRulesAt(d){const R=M_().ruleSets;let r=R[0];for(const x of R)if(x.from<=d)r=x;return r.rules}
+// Che giornata è: allenamenti caricati, settimana tipo (oggi e futuro) e scelte a mano
+function mobDayInfo(d,L,td){
+  const M=M_(),o=M.days[d]||{},wi=(new Date(d+'T12:00:00').getDay()+6)%7,W=M.week&&M.week.on&&d>=td?(M.week.d[wi]||null):null;
+  const auto=d<=td?mobAutoType(L):null,wt=W&&W.type&&W.type!=='none'?W.type:null;
+  let type,src;
+  if(o.type){type=o.type;src='manuale'}else if(auto&&d===td&&wt){type=mobTypeJoin(auto,wt);src=type===auto?'allenamenti':'misto'}
+  else if(auto){type=auto;src='allenamenti'}else if(wt){type=wt;src='settimana'}else{type='none';src=''}
+  const gS=d<=td&&L.some(s=>s.kind==='gym'),gW=!!(W&&W.gym);
+  const gym=o.gym!=null?!!o.gym:(gS||gW),gsrc=o.gym!=null?'manuale':gS?'allenamenti':gW?'settimana':'';
+  const pol=type==='pol'||type==='both',fondo=type==='fondo'||type==='both';
+  return{type,auto,src,gym,gsrc,manualType:!!o.type,manualGym:o.gym!=null,pol,fondo,train:pol||fondo||gym||L.length>0,wd:wi};
+}
+function mobMatch(r,I){
+  if(!r||r.on===false)return false;
+  if(r.wd&&r.wd.length&&r.wd.length<7&&!r.wd.includes(I.wd))return false;
+  if(r.gym==='yes'&&!I.gym)return false;if(r.gym==='no'&&I.gym)return false;
+  return r.work==='pol'?I.pol:r.work==='fondo'?I.fondo:r.work==='onlyfondo'?(I.fondo&&!I.pol):r.work==='train'?I.train:r.work==='all';
+}
+function mobRuleText(r){
+  if(!r||r.on===false)return'disattivata';
+  const parts=[(MOBWORK[r.work]||MOBWORK.train)[1]];if(r.gym&&r.gym!=='any')parts.push(MOBGYM[r.gym][1]);
+  if(r.wd&&r.wd.length&&r.wd.length<7)parts.push('solo '+r.wd.map(i=>GGS[i].toLowerCase()).join(', '));
+  return parts.join(', ');
+}
+// Calcola l'alternanza giorno per giorno: ogni scheda svolta fa avanzare la rotazione della sua categoria,
+// una scheda saltata passa al prossimo giorno in cui la regola la prevede, una scelta manuale riallinea la sequenza.
 function mobPlan(to){
-  const M=M_(),byDay={};S.sessions.forEach(s=>(byDay[s.date]||(byDay[s.date]=[])).push(s));
-  const keys=[...Object.keys(byDay),...Object.keys(M.days)];if(M.anchor)keys.push(M.anchor.date);
-  const out={},td=today();if(!keys.length)return out;
-  let d=keys.sort()[0];const p={stretch:0,core:0,compl:0};
+  mobInit();const M=M_(),byDay={};S.sessions.forEach(s=>(byDay[s.date]||(byDay[s.date]=[])).push(s));
+  const td=today(),keys=[...Object.keys(byDay),...Object.keys(M.days),td];if(M.anchor)keys.push(M.anchor.date);
+  const out={},K=mobKinds(),p={};K.forEach(k=>p[k]=0);
+  let d=keys.sort()[0];
   for(;d<=to;d=addDays(d,1)){
-    const o=M.days[d]||{};
-    if(M.anchor&&M.anchor.date===d)for(const k in p){const i=mobRot(k).findIndex(x=>x.id===M.anchor[k]);if(i>=0)p[k]=i}
-    const auto=d<=td?mobAutoType(byDay[d]||[]):null,type=o.type||auto||'none',slots={};
-    for(const k of MOBTYPE[type][2]){const R=mobRot(k);if(!R.length&&!o[k])continue;
+    const o=M.days[d]||{},I=mobDayInfo(d,byDay[d]||[],td),rules=mobRulesAt(d),slots={};
+    if(M.anchor&&M.anchor.date===d)for(const k of K){const i=mobRot(k).findIndex(x=>x.id===M.anchor[k]);if(i>=0)p[k]=i}
+    for(const k of K){if(!mobMatch(rules[k],I))continue;const R=mobRot(k);if(!R.length&&!o[k])continue;
       let sh=o[k]?mobSheet(o[k]):null;
       if(sh){const i=R.findIndex(x=>x.id===sh.id);if(i>=0)p[k]=i}else sh=R[p[k]%R.length];
       const skip=!!(o.skip&&o.skip[k]);
       slots[k]={sh,forced:!!o[k],skip};
-      if(!skip&&R.length)p[k]=(R.findIndex(x=>x.id===sh.id)>=0?R.findIndex(x=>x.id===sh.id):p[k])+1;
+      if(!skip&&R.length){const i=sh?R.findIndex(x=>x.id===sh.id):-1;p[k]=(i>=0?i:p[k])+1}
     }
-    out[d]={type,auto,manualType:!!o.type,slots};
+    out[d]={...I,slots};
   }
-  Object.defineProperty(out,'_next',{enumerable:false,value:k=>{const R=mobRot(k);return R.length?R[p[k]%R.length]:null}});
+  Object.defineProperty(out,'_next',{enumerable:false,value:k=>{const R=mobRot(k);return R.length?R[(p[k]||0)%R.length]:null}});
   return out;
 }
 async function mobSave(){await saveSettings();render()}
 function mobDaySet(d,k,v){const D=M_().days,o=D[d]||(D[d]={});if(v==null||v==='')delete o[k];else o[k]=v;if(o.skip&&!Object.keys(o.skip).length)delete o.skip;if(!Object.keys(o).length)delete D[d];return mobSave()}
-function mobSkip(d,k){const D=M_().days,o=D[d]||(D[d]={}),sk=o.skip||(o.skip={});if(sk[k])delete sk[k];else sk[k]=1;if(!Object.keys(sk).length)delete o.skip;if(!Object.keys(o).length)delete D[d];toast(sk[k]?'Segnata come saltata: passa al prossimo giorno dello stesso tipo':'Segnata come fatta');return mobSave()}
+function mobSkip(d,k){const D=M_().days,o=D[d]||(D[d]={}),sk=o.skip||(o.skip={});if(sk[k])delete sk[k];else sk[k]=1;if(!Object.keys(sk).length)delete o.skip;if(!Object.keys(o).length)delete D[d];toast(sk[k]?'Segnata come saltata: passa al prossimo giorno in cui è prevista':'Segnata come fatta');return mobSave()}
 function mobItemsHTML(sh){return sh?`<ol class="list-decimal pl-5 text-sm space-y-1 mt-1">${sh.items.map(it=>`<li><b>${esc(it.name)}</b>${it.dose?` <span class="text-cyan-300">${esc(it.dose)}</span>`:''}</li>`).join('')}</ol>`:''}
 function mobSlotsHTML(d,P,edit){
-  const x=P[d];if(!x||!Object.keys(x.slots).length)return '<div class="text-sm mut">Nessuna scheda prevista.</div>';
+  const x=P[d];if(!x||!Object.keys(x.slots).length)return '<div class="text-sm mut">Nessuna scheda prevista con le regole attuali.</div>';
   return Object.entries(x.slots).map(([k,v])=>`<div class="rounded-xl p-3 bg-[#0b1426] border border-[#1f2b46] mb-2"><div class="flex flex-wrap items-center gap-2">
     <span class="font-bold" style="color:${MOBK[k].col}">${MOBK[k].ic} ${esc(v.sh?v.sh.name:'—')}</span>${v.skip?'<span class="badge b-warn">saltata</span>':''}${v.forced?'<span class="badge">scelta a mano</span>':''}
     ${edit?`<span class="flex-1"></span><select class="inp text-xs" style="padding:3px 6px" onchange="mobDaySet('${d}','${k}',this.value)"><option value="">Automatico</option>${M_().sheets.filter(z=>z.kind===k).map(z=>`<option value="${z.id}" ${v.forced&&v.sh&&v.sh.id===z.id?'selected':''}>${esc(z.name)}</option>`).join('')}</select>
     <button class="btn btn-sm" onclick="mobSkip('${d}','${k}')">${v.skip?'↺ Segna fatta':'✗ Saltata'}</button>`:''}</div>${mobItemsHTML(v.sh)}</div>`).join('');
 }
+function mobDayDesc(x){
+  if(!x)return'';const t=`<b class="text-slate-100">${MOBTYPE[x.type][0]}</b> · ${x.gym?'con i pesi':'senza pesi'}`;
+  const src={manuale:'scelto a mano',allenamenti:'dagli allenamenti caricati',misto:'allenamenti caricati + settimana tipo',settimana:'previsto dalla settimana tipo'}[x.src]||'';
+  return t+(src?` <span class="mut">(${src})</span>`:'');
+}
+function mobDayCtlHTML(d,x){
+  return `<div class="flex flex-wrap gap-x-4 gap-y-2 items-end mt-2">
+    <div><div class="lbl mb-1">Lavoro</div><div class="seg">${['fondo','pol','both','none'].map(k=>`<button class="${x&&x.manualType&&x.type===k?'on':''}" onclick="mobDaySet('${d}','type','${k}')">${MOBTYPE[k][0]}</button>`).join('')}<button class="${!x||!x.manualType?'on':''}" onclick="mobDaySet('${d}','type',null)">Auto</button></div></div>
+    <div><div class="lbl mb-1">Pesi</div><div class="seg"><button class="${x&&x.manualGym&&x.gym?'on':''}" onclick="mobDaySet('${d}','gym',true)">Sì</button><button class="${x&&x.manualGym&&!x.gym?'on':''}" onclick="mobDaySet('${d}','gym',false)">No</button><button class="${!x||!x.manualGym?'on':''}" onclick="mobDaySet('${d}','gym',null)">Auto</button></div></div></div>`;
+}
 function mobNextHTML(P){
-  const td=today(),n=P._next||(()=>null),t=P[td];
+  const td=today(),n=P._next||(()=>null),t=P[td],K=mobKinds(),rules=mobRulesAt(td);
   return `<div class="grid md:grid-cols-2 gap-3">
-    <div class="card" style="border-color:#155e75"><div class="lbl mb-1">Oggi · ${t?MOBTYPE[t.type][0]:'—'}${t&&t.auto&&!t.manualType?' <span class="normal-case">(dagli allenamenti)</span>':''}</div>
-      ${t&&Object.keys(t.slots).length?mobSlotsHTML(td,P,true):`<div class="text-sm mut mb-2">Nessuna scheda per oggi${S.sessions.some(s=>s.date===td)?'':': non hai ancora caricato allenamenti di oggi'}. Scegli il tipo di giornata:</div>`}
-      <div class="seg mt-2 flex-wrap">${['fondo','pol','both','none'].map(k=>`<button class="${t&&t.manualType&&t.type===k?'on':''}" onclick="mobDaySet('${td}','type','${k}')">${MOBTYPE[k][0]}</button>`).join('')}${t&&t.manualType?`<button onclick="mobDaySet('${td}','type',null)">Auto</button>`:''}</div></div>
-    <div class="card"><div class="lbl mb-2">Prossime schede (dopo l'ultima registrata)</div>
-      <div class="text-sm mb-2"><b>Prossimo giorno di fondo:</b> ${MOBK.stretch.ic} ${esc(n('stretch')?.name||'—')}</div>
-      <div class="text-sm mb-3"><b>Prossimo polarizzato:</b> ${MOBK.core.ic} ${esc(n('core')?.name||'—')} + ${MOBK.compl.ic} ${esc(n('compl')?.name||'—')}</div>
-      <details><summary class="text-sm font-semibold cursor-pointer">🎯 Riallinea l'alternanza</summary>
+    <div class="card" style="border-color:#155e75"><div class="lbl mb-1">Oggi</div><div class="text-sm mb-2">${mobDayDesc(t)}</div>
+      ${t&&Object.keys(t.slots).length?mobSlotsHTML(td,P,true):`<div class="text-sm mut mb-1">Nessuna scheda per oggi con le regole attuali${t&&!t.src?'. Se oggi ti alleni, scegli qui sotto il tipo di giornata, oppure compila la settimana tipo':''}.</div>`}
+      ${mobDayCtlHTML(td,t)}</div>
+    <div class="card"><div class="lbl mb-2">Prossime schede di ogni categoria</div>
+      ${K.map(k=>`<div class="text-sm mb-2"><b style="color:${MOBK[k].col}">${MOBK[k].ic} ${esc(MOBK[k].l)}:</b> ${esc(n(k)?.name||'—')} <span class="mut">· ${mobRuleText(rules[k])}</span></div>`).join('')}
+      ${(()=>{const nx=M_().ruleSets.find(x=>x.from>td);return nx?`<div class="text-xs text-cyan-300 mt-1">Dal ${fmtDate(nx.from)} cambiano le regole: ${K.map(k=>`${MOBK[k].ic} ${esc(MOBK[k].l)} ${mobRuleText(nx.rules[k])}`).join(' · ')}.</div>`:''})()}
+      <details class="mt-3"><summary class="text-sm font-semibold cursor-pointer">🎯 Riallinea l'alternanza</summary>
         <p class="text-xs mut mt-2 mb-2">Se la sequenza si è persa, scegli da quale scheda ripartire: valgono dal giorno indicato in poi. Per correggere un solo giorno toccalo nel calendario.</p>
         <div class="flex flex-wrap gap-2 items-end">
           <label class="flex flex-col gap-1"><span class="lbl">Dal giorno</span><input id="anD" type="date" class="inp" value="${M_().anchor?.date||td}"></label>
-          ${['stretch','core','compl'].map(k=>`<label class="flex flex-col gap-1"><span class="lbl">${MOBK[k].l}</span><select id="an_${k}" class="inp">${mobRot(k).map(z=>`<option value="${z.id}" ${(M_().anchor&&M_().anchor[k]===z.id)||(!M_().anchor&&n(k)?.id===z.id)?'selected':''}>${esc(z.name)}</option>`).join('')}</select></label>`).join('')}
+          ${K.map(k=>`<label class="flex flex-col gap-1"><span class="lbl">${esc(MOBK[k].l)}</span><select id="an_${k}" class="inp">${mobRot(k).map(z=>`<option value="${z.id}" ${(M_().anchor&&M_().anchor[k]===z.id)||(!M_().anchor&&n(k)?.id===z.id)?'selected':''}>${esc(z.name)}</option>`).join('')}</select></label>`).join('')}
           <button class="btn btn-p btn-sm" onclick="mobAnchor()">Riparti da qui</button>${M_().anchor?`<button class="btn btn-sm" onclick="M_().anchor=null;mobSave()">Togli riallineamento</button>`:''}</div>
         ${M_().anchor?`<div class="text-xs mt-2 text-cyan-300">Riallineato dal ${fmtDate(M_().anchor.date)}.</div>`:''}</details></div></div>`;
 }
-function mobAnchor(){const d=$('#anD').value;if(!d)return toast('Scegli una data','bad');M_().anchor={date:d,stretch:$('#an_stretch')?.value,core:$('#an_core')?.value,compl:$('#an_compl')?.value};toast('Alternanza riallineata');return mobSave()}
+function mobAnchor(){const d=$('#anD').value;if(!d)return toast('Scegli una data','bad');const a={date:d};mobKinds().forEach(k=>{const v=$('#an_'+k)?.value;if(v)a[k]=v});M_().anchor=a;toast('Alternanza riallineata');return mobSave()}
 function mobCalHTML(P){
   const td=today();if(!S.ui.mobMonth)S.ui.mobMonth=td.slice(0,7);const ym=S.ui.mobMonth,days=monthGrid(ym),sd=S.ui.mobDay;
   let h=`<div class="flex items-center gap-2 mb-3"><button class="btn btn-sm" onclick="S.ui.mobMonth=shiftMonth(S.ui.mobMonth,-1);render()">‹</button><div class="font-extrabold w-40 text-center">${MESI[+ym.slice(5)-1]} ${ym.slice(0,4)}</div><button class="btn btn-sm" onclick="S.ui.mobMonth=shiftMonth(S.ui.mobMonth,1);render()">›</button><button class="btn btn-sm" onclick="S.ui.mobMonth='${td.slice(0,7)}';S.ui.mobDay='${td}';render()">Oggi</button></div>
     <div class="grid gap-1" style="grid-template-columns:repeat(7,minmax(0,1fr))">${GGS.map(g=>`<div class="text-[11px] mut text-center font-bold uppercase py-1">${g}</div>`).join('')}`;
-  days.forEach(d=>{const x=P[d],inM=d.slice(0,7)===ym,T=x?MOBTYPE[x.type]:null;
+  days.forEach(d=>{const x=P[d],inM=d.slice(0,7)===ym,T=x?MOBTYPE[x.type]:null,pv=x&&x.src==='settimana';
     h+=`<div class="calcell ${inM?'':'out'} ${d===td?'today':''} ${sd===d?'sel':''}" style="min-height:74px" onclick="S.ui.mobDay='${d}';render()">
-      <div class="flex items-center gap-1 w-full"><span class="dnum">${+d.slice(8)}</span>${x&&x.type!=='none'?`<span class="text-[9px] font-bold px-1 rounded" style="background:${T[1]}33;color:${T[1]}" title="${T[0]}${x.manualType?' (scelto a mano)':''}">${x.type==='fondo'?'F':x.type==='pol'?'P':'F+P'}${x.manualType?'*':''}</span>`:''}</div>
+      <div class="flex items-center gap-1 w-full"><span class="dnum">${+d.slice(8)}</span>${x&&x.type!=='none'?`<span class="text-[9px] font-bold px-1 rounded" style="background:${T[1]}33;color:${T[1]};${pv?'opacity:.7;border:1px dashed '+T[1]:''}" title="${T[0]}${x.manualType?' (scelto a mano)':pv?' (previsto)':''}">${x.type==='fondo'?'F':x.type==='pol'?'P':'F+P'}${x.manualType?'*':''}</span>`:''}${x&&x.gym?`<span class="text-[10px]" title="Pesi${x.manualGym?' (scelto a mano)':''}">🏋</span>`:''}</div>
       <div class="flex flex-col gap-0.5 mt-1 min-w-0">${x?Object.entries(x.slots).map(([k,v])=>`<span class="hidden md:block">${mobChip(k,v.sh,v.skip)}</span><span class="md:hidden text-[10px] leading-tight" style="color:${MOBK[k].col};${v.skip?'text-decoration:line-through':''}">${MOBK[k].pre==='C'?'C':MOBK[k].pre[0]}${esc(mobShort(v.sh))}</span>`).join(''):''}</div></div>`});
-  h+=`</div><div class="text-xs mut mt-2">F = fondo, P = polarizzato (riconosciuti dagli allenamenti caricati; * = scelto a mano). Le schede barrate sono state saltate e passano al giorno dopo dello stesso tipo. Tocca un giorno per cambiarlo; per i giorni futuri scegli il tipo e vedi in anticipo le schede.</div>`;
+  h+=`</div><div class="text-xs mut mt-2">F = fondo, P = polarizzato, 🏋 = pesi. Riconosciuti dagli allenamenti caricati; tratteggiato = previsto dalla settimana tipo; * = scelto a mano. Le schede barrate sono state saltate e passano al prossimo giorno in cui sono previste. Tocca un giorno per cambiarlo.</div>`;
   if(sd){const x=P[sd],L=S.sessions.filter(s=>s.date===sd);
     h+=`<div class="card mt-3" style="border-color:#155e75"><div class="flex items-center justify-between mb-2"><h3 class="font-bold text-lg capitalize">${dayLabel(sd)} ${sd.slice(0,4)}</h3><button class="btn btn-sm" onclick="S.ui.mobDay=null;render()">✕</button></div>
-      <div class="text-sm mut mb-2">${L.length?'Allenamenti: '+L.map(s=>CAT[sessCat(s)].icon+' '+esc(derive(s).label)).join(' · '):'Nessun allenamento caricato'}${x&&x.auto?` → riconosciuto come <b class="text-slate-200">${MOBTYPE[x.auto][0]}</b>`:''}</div>
-      <div class="seg flex-wrap mb-3">${['fondo','pol','both','none'].map(k=>`<button class="${x&&x.manualType&&x.type===k?'on':''}" onclick="mobDaySet('${sd}','type','${k}')">${MOBTYPE[k][0]}</button>`).join('')}<button class="${!x||!x.manualType?'on':''}" onclick="mobDaySet('${sd}','type',null)">Automatico</button></div>
-      ${mobSlotsHTML(sd,P,true)}</div>`}
+      <div class="text-sm mut mb-1">${L.length?'Allenamenti: '+L.map(s=>CAT[sessCat(s)].icon+' '+esc(derive(s).label)).join(' · '):'Nessun allenamento caricato'}</div>
+      <div class="text-sm mb-1">${mobDayDesc(x)}</div>${mobDayCtlHTML(sd,x)}<div class="mt-3">${mobSlotsHTML(sd,P,true)}</div></div>`}
   return h;
 }
+// ---- regole: quando si fa ogni categoria
+function mobDraft(){
+  const R=M_().ruleSets,last=R[R.length-1],td=today();
+  return S.ui.mobDraft||(S.ui.mobDraft={rules:mobClone(last.rules),from:last.from>=td?last.from:td,dirty:false});
+}
+function mobRulesHTML(){
+  mobInit();const M=M_(),R=M.ruleSets,D=mobDraft(),K=mobKinds();
+  const sel=(id,f,obj,cur)=>`<select class="inp" onchange="mobDr('${id}','${f}',this.value)">${Object.entries(obj).map(([v,[l]])=>`<option value="${v}" ${cur===v?'selected':''}>${l}</option>`).join('')}</select>`;
+  const rows=M.kinds.map(kd=>{const r=D.rules[kd.id]||{on:false,work:'train',gym:'any'},on=r.on!==false,wd=r.wd&&r.wd.length?r.wd:[0,1,2,3,4,5,6],base=MOB_KIND0.some(x=>x.id===kd.id);
+    return `<div class="rounded-xl p-3 bg-[#0b1426] border border-[#1f2b46] mb-2" style="border-left:3px solid ${kd.col}${on?'':';opacity:.65'}">
+      <div class="flex flex-wrap items-center gap-2 mb-2">
+        <input class="inp" style="width:52px;text-align:center" value="${esc(kd.ic)}" aria-label="Icona" onchange="mobKindSet('${kd.id}','ic',this.value)">
+        <input class="inp font-semibold" style="flex:1 1 150px" value="${esc(kd.l)}" aria-label="Nome categoria" onchange="mobKindSet('${kd.id}','l',this.value)">
+        <input type="color" value="${kd.col}" aria-label="Colore" onchange="mobKindSet('${kd.id}','col',this.value)" style="width:40px;height:36px;background:none;border:0;padding:0;cursor:pointer">
+        <label class="text-sm flex items-center gap-2"><input type="checkbox" ${on?'checked':''} onchange="mobDr('${kd.id}','on',this.checked)"> Attiva</label>
+        ${base?'':`<button class="btn btn-sm btn-d" onclick="mobKindDel('${kd.id}')">🗑</button>`}</div>
+      <div class="grid md:grid-cols-2 gap-2"><label class="flex flex-col gap-1"><span class="lbl">Quando</span>${sel(kd.id,'work',MOBWORK,r.work||'train')}</label>
+        <label class="flex flex-col gap-1"><span class="lbl">Pesi</span>${sel(kd.id,'gym',MOBGYM,r.gym||'any')}</label></div>
+      <div class="mt-2"><div class="lbl mb-1">Giorni della settimana</div><div class="seg" style="flex-wrap:wrap;overflow:visible">${GGS.map((g,i)=>`<button class="${wd.includes(i)?'on':''}" onclick="mobDrWd('${kd.id}',${i})">${g}</button>`).join('')}</div></div>
+      <div class="text-xs mut mt-2">Riassunto: ${esc(kd.l)} ${on?mobRuleText(r):'disattivata'}.</div></div>`}).join('');
+  const hist=R.slice().reverse().map(x=>`<div class="py-1.5 border-t border-[#1f2b46] flex flex-wrap gap-2 items-start"><div class="flex-1 min-w-0"><b>${x.from<='2000-01-01'?"Dall'inizio":'Dal '+fmtDate(x.from)}</b>: ${K.map(k=>`${MOBK[k].ic} ${esc(MOBK[k].l)} ${mobRuleText(x.rules[k])}`).join(' · ')}</div>${x!==R[0]?`<button class="btn btn-sm" onclick="mobRuleDel('${x.from}')">Elimina</button>`:''}</div>`).join('');
+  return `<p class="text-sm mb-3">Per ogni categoria scegli in quali giornate si fa. Le schede di una categoria si alternano solo nei giorni in cui la regola la prevede.</p>${rows}
+    <div class="flex flex-wrap items-end gap-2 mt-3">
+      <label class="flex flex-col gap-1"><span class="lbl">Valide dal</span><input type="date" id="mobFrom" class="inp" value="${D.from}" onchange="S.ui.mobDraft.from=this.value"></label>
+      <button class="btn btn-p btn-sm" onclick="mobRulesSave()">Salva le regole</button>
+      ${D.dirty?`<button class="btn btn-sm" onclick="S.ui.mobDraft=null;render()">Annulla modifiche</button><span class="badge b-warn">modifiche non salvate</span>`:''}
+      <span class="flex-1"></span><button class="btn btn-sm" onclick="mobKindNew()">+ Nuova categoria</button></div>
+    <p class="text-xs mut mt-2">I giorni prima della data indicata restano calcolati con le regole che valevano allora: lo storico delle schede fatte non cambia. Nome, icona e colore si salvano subito.</p>
+    <div class="mt-4 text-sm"><div class="lbl mb-1">Storico delle regole</div>${hist}</div>`;
+}
+function mobDrRule(k){const D=mobDraft();return D.rules[k]||(D.rules[k]={on:true,work:'train',gym:'any'})}
+function mobDr(k,f,v){mobDrRule(k)[f]=v;S.ui.mobDraft.dirty=true;render()}
+function mobDrWd(k,i){const r=mobDrRule(k);let w=r.wd&&r.wd.length?r.wd.slice():[0,1,2,3,4,5,6];w=w.includes(i)?w.filter(x=>x!==i):[...w,i].sort((a,b)=>a-b);
+  if(!w.length)return toast('Lascia almeno un giorno, oppure disattiva la categoria','bad');if(w.length===7)delete r.wd;else r.wd=w;S.ui.mobDraft.dirty=true;render()}
+function mobRulesSave(){
+  const D=mobDraft(),M=M_(),f=($('#mobFrom')&&$('#mobFrom').value)||D.from;if(!f)return toast('Scegli da quale giorno valgono','bad');
+  const rules=mobClone(D.rules);M.ruleSets=M.ruleSets.filter((x,i)=>i===0||x.from<f);
+  if(f<=M.ruleSets[0].from)M.ruleSets[0].rules=rules;else M.ruleSets.push({from:f,rules});
+  M.ruleSets.sort((a,b)=>a.from<b.from?-1:1);S.ui.mobDraft=null;toast(`Regole salvate: valgono dal ${fmtDate(f)}`);return mobSave();
+}
+function mobRuleDel(from){if(!confirm(`Eliminare le regole in vigore dal ${fmtDate(from)}? Da quel giorno torneranno a valere quelle precedenti.`))return;M_().ruleSets=M_().ruleSets.filter((x,i)=>i===0||x.from!==from);S.ui.mobDraft=null;return mobSave()}
+function mobKindSet(id,f,v){const kd=M_().kinds.find(x=>x.id===id);v=String(v).trim();if(!v)return render();kd[f]=v;if(f==='l'&&!MOB_KIND0.some(x=>x.id===id))kd.pre=v.slice(0,3);mobInit();return mobSave()}
+function mobKindNew(){const M=M_(),id='k'+uid().slice(0,6),n=M.kinds.length;
+  M.kinds.push({id,l:'Nuova categoria',ic:'⭐',col:MOBCOLS[n%MOBCOLS.length],pre:'Nuo'});
+  M.sheets.push({id:'m'+uid().slice(0,7),kind:id,name:'Nuova categoria A',short:'A',inRot:true,items:[{name:'',dose:''}]});
+  mobDrRule(id);S.ui.mobDraft.dirty=true;mobInit();toast('Categoria aggiunta: scegli quando si fa e premi "Salva le regole"');return mobSave()}
+function mobKindDel(id){const M=M_(),kd=M.kinds.find(x=>x.id===id);if(!confirm(`Eliminare la categoria "${kd.l}" e tutte le sue schede?`))return;
+  M.kinds=M.kinds.filter(x=>x!==kd);M.sheets=M.sheets.filter(x=>x.kind!==id);M.ruleSets.forEach(x=>delete x.rules[id]);if(S.ui.mobDraft)delete S.ui.mobDraft.rules[id];
+  for(const d in M.days){delete M.days[d][id];if(M.days[d].skip)delete M.days[d].skip[id]}if(M.anchor)delete M.anchor[id];mobInit();return mobSave()}
+// ---- settimana tipo
+function mobWeekHTML(){const W=M_().week;
+  return `<label class="text-sm flex items-center gap-2 mb-3"><input type="checkbox" ${W.on?'checked':''} onchange="M_().week.on=this.checked;mobSave()"> Usa la settimana tipo per prevedere oggi e i prossimi giorni</label>
+    <div class="grid gap-2 items-center" style="grid-template-columns:auto minmax(0,1fr) auto;max-width:520px">${GGS.map((g,i)=>{const o=W.d[i]||{};return `<b class="text-sm w-10">${g}</b>
+      <select class="inp" onchange="mobWk(${i},'type',this.value)">${['none','fondo','pol','both'].map(k=>`<option value="${k}" ${(o.type||'none')===k?'selected':''}>${MOBTYPE[k][0]}</option>`).join('')}</select>
+      <label class="text-sm flex items-center gap-2"><input type="checkbox" ${o.gym?'checked':''} onchange="mobWk(${i},'gym',this.checked)"> Pesi</label>`}).join('')}</div>
+    <p class="text-xs mut mt-3">Per i giorni passati contano solo gli allenamenti caricati. Per oggi l'app unisce quello che hai già caricato con quello che prevede la settimana tipo (per esempio steady state fatto al mattino e polarizzato previsto al pomeriggio). Se una settimana va diversamente, correggi il singolo giorno dal calendario.</p>`}
+function mobWk(i,f,v){const d=M_().week.d,o=d[i]||(d[i]={});o[f]=v;return mobSave()}
 // ---- editor schede
 function mobSheetsHTML(k){
   const L=M_().sheets.filter(x=>x.kind===k);
@@ -3396,21 +3505,23 @@ function mobSheetsHTML(k){
 function mobSh(id,k,v){const sh=mobSheet(id);if(k==='name'){v=String(v).trim();if(!v)return render()}if(k==='short')v=String(v).trim()||null;sh[k]=v;S.ui.mobOpen=id;return mobSave()}
 function mobShMove(id,dir){const A=M_().sheets,sh=mobSheet(id),same=A.filter(x=>x.kind===sh.kind),j=same.indexOf(sh)+dir;if(j<0||j>=same.length)return;const a=A.indexOf(sh),b=A.indexOf(same[j]);[A[a],A[b]]=[A[b],A[a]];S.ui.mobOpen=id;return mobSave()}
 function mobShDup(id){const sh=mobSheet(id),n=JSON.parse(JSON.stringify(sh));n.id='m'+uid().slice(0,7);n.name=sh.name+' (copia)';n.short=null;n.inRot=false;M_().sheets.splice(M_().sheets.indexOf(sh)+1,0,n);S.ui.mobOpen=n.id;return mobSave()}
-function mobShDel(id){const sh=mobSheet(id);if(!confirm(`Eliminare la scheda "${sh.name}"?`))return;M_().sheets=M_().sheets.filter(x=>x!==sh);for(const d in M_().days)['stretch','core','compl'].forEach(k=>{if(M_().days[d][k]===id)delete M_().days[d][k]});return mobSave()}
+function mobShDel(id){const sh=mobSheet(id);if(!confirm(`Eliminare la scheda "${sh.name}"?`))return;M_().sheets=M_().sheets.filter(x=>x!==sh);for(const d in M_().days)mobKinds().forEach(k=>{if(M_().days[d][k]===id)delete M_().days[d][k]});return mobSave()}
 function mobShNew(k){const n={id:'m'+uid().slice(0,7),kind:k,name:`${MOBK[k].l} ${M_().sheets.filter(x=>x.kind===k).length+1}`,inRot:false,items:[{name:'',dose:''}]};M_().sheets.push(n);S.ui.mobOpen=n.id;return mobSave()}
 function mobIt(id,i,k,v){mobSheet(id).items[i][k]=String(v).trim();S.ui.mobOpen=id;return saveSettings()}
 function mobItMove(id,i,dir){const it=mobSheet(id).items,j=i+dir;[it[i],it[j]]=[it[j],it[i]];S.ui.mobOpen=id;return mobSave()}
 function mobItDel(id,i){mobSheet(id).items.splice(i,1);S.ui.mobOpen=id;return mobSave()}
 function mobItAdd(id){mobSheet(id).items.push({name:'',dose:''});S.ui.mobOpen=id;return mobSave()}
 function vMob(){
+  mobInit();
   const end=monthGrid(S.ui.mobMonth||today().slice(0,7)).slice(-1)[0],P0=mobPlan(today()),P=end>today()?mobPlan(end):P0;
   const det=(id,title,inner,open)=>`<details class="card mb-4" ${S.ui.mobSec[id]??open?'open':''} ontoggle="S.ui.mobSec['${id}']=this.open"><summary class="font-bold text-lg cursor-pointer">${title}</summary><div class="mt-3">${inner}</div></details>`;
-  return H('Stretching & Schede complementari','Nei giorni di fondo si alternano le schede di stretching, nei giorni di polarizzato le schede core e le coppie di complementari. Il tipo di giornata viene letto dagli allenamenti caricati.')+
+  return H('Stretching & Schede complementari','Ogni categoria di schede ha le sue regole (in quali giornate si fa) e la sua rotazione. Il tipo di giornata viene letto dagli allenamenti caricati o dalla settimana tipo.')+
+    (mobPh()?`<div class="warnbox text-sm mb-4">Dal telefono consulti e basta: regole, settimana tipo e correzioni dei giorni falle dal computer, altrimenti vengono sovrascritte alla prossima sincronizzazione.</div>`:'')+
     `<div class="mb-4">${mobNextHTML(P0)}</div>`+
     det('cal','📅 Calendario delle schede',mobCalHTML(P),true)+
-    det('stretch','🧘 Schede stretching',mobSheetsHTML('stretch'),false)+
-    det('core','🎯 Schede core',mobSheetsHTML('core'),false)+
-    det('compl','💪 Esercizi complementari',`<p class="text-xs mut mb-2">L'ordine delle schede (frecce ↑↓) è l'ordine della rotazione. Le schede "fuori rotazione" restano disponibili da scegliere a mano in un giorno.</p>`+mobSheetsHTML('compl'),false);
+    det('rules','⚙️ Regole: quando si fa ogni scheda',mobRulesHTML(),false)+
+    det('week','🗓️ Settimana tipo',mobWeekHTML(),false)+
+    mobKinds().map(k=>det(k,`${MOBK[k].ic} Schede ${esc(MOBK[k].l.toLowerCase())}`,`<p class="text-xs mut mb-2">L'ordine delle schede (frecce ↑↓) è l'ordine della rotazione. Le schede "fuori rotazione" restano disponibili da scegliere a mano in un giorno.</p>`+mobSheetsHTML(k),false)).join('');
 }
 
 // =====================================================================
@@ -3513,7 +3624,7 @@ function buildContext(full){
   const obiettivi={gare_future:(st.calendar||[]).filter(e=>['qualifica','gara'].includes(e.t)&&e.e>=today()).map(e=>({nome:e.n,dal:e.s,tipo:e.t,giorni_mancanti:daysBetween(today(),e.s)})),test:Object.fromEntries(Object.entries(GOALDEF).map(([id,g])=>{const o=GOALS()[id]||{},hh=testHistory(id);return[g.l,{obiettivo:o.target!=null?g.fmt(o.target):null,prossimo_checkpoint:o.by||null,risultati:hh.map(x=>({data:x.date,valore:g.fmt(x.v)}))}]}))};
   return{oggi:today(),prontezza_oggi:rdy,diario,obiettivi,atleta:{nome:st.athlete,disciplina:st.discipline,peso_base:st.baseWeight,peso_attuale:latestWeight(),lthr:st.lthr,fc_max:st.hrmax,zone_bpm:zoneRanges().map((r,i)=>`Z${i+1} ${r}`)},
     record:st.records,calendario:st.calendar.filter(e=>e.e>=addDays(today(),-14)).map(e=>({nome:e.n,dal:e.s,al:e.e,tipo:e.t,provvisorio:!!e.p})),
-    settimane:Object.values(weeks).slice(full?0:-16),note_giornate:Object.entries(st.days||{}).filter(([d,o])=>o.note&&(full||d>=addDays(today(),-112))).sort().map(([d,o])=>({data:d,nota:o.note})),sedute_recenti:sedute,pesi_recenti:pesi,stretching_complementari_ultimi_14gg:(()=>{const P=mobPlan(today());return Object.keys(P).filter(d=>d>=addDays(today(),-13)&&d<=today()&&Object.keys(P[d].slots).length).map(d=>({data:d,giornata:MOBTYPE[P[d].type][0],schede:Object.entries(P[d].slots).map(([k,v])=>(v.sh?v.sh.name:k)+(v.skip?' (saltata)':''))}))})(),salute_ultimi_28gg:salute};
+    settimane:Object.values(weeks).slice(full?0:-16),note_giornate:Object.entries(st.days||{}).filter(([d,o])=>o.note&&(full||d>=addDays(today(),-112))).sort().map(([d,o])=>({data:d,nota:o.note})),sedute_recenti:sedute,pesi_recenti:pesi,stretching_complementari_ultimi_14gg:(()=>{const P=mobPlan(today());return Object.keys(P).filter(d=>d>=addDays(today(),-13)&&d<=today()&&Object.keys(P[d].slots).length).map(d=>({data:d,giornata:MOBTYPE[P[d].type][0]+(P[d].gym?' + pesi':''),schede:Object.entries(P[d].slots).map(([k,v])=>(v.sh?v.sh.name:k)+(v.skip?' (saltata)':''))}))})(),salute_ultimi_28gg:salute};
 }
 const SYS_PROMPT=`Sei "Performance Coach", l'assistente di analisi dell'app Beach Sprint Performance Lab di un atleta professionista di canottaggio Beach Sprint / Coastal Rowing.
 Rispondi sempre in italiano, in modo diretto e concreto, come un preparatore atletico esperto di canottaggio, fisiologia dell'endurance, VBT e periodizzazione.
