@@ -1842,6 +1842,7 @@ function gMonthTable(){const months={};Object.keys(S.health).forEach(d=>{(months
   const MK=['hrv','rhr','sleepH','score','bb','stress','steps','weight'];
   return `<div class="tw mt-3"><table class="tbl"><thead><tr><th>Mese</th>${MK.map(k=>`<th>${GM[k].l}</th>`).join('')}</tr></thead><tbody>
     ${Object.keys(months).sort().reverse().slice(0,12).map(m=>`<tr><td class="whitespace-nowrap capitalize">${parseISO(m+'-01').toLocaleDateString('it-IT',{month:'short',year:'2-digit'})}</td>${MK.map(k=>`<td>${gFmt(k,gMean(k,months[m]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+function gGo(tab,id){S.ui.gTab=tab;render();setTimeout(()=>{const c=document.getElementById(id);const el=c?c.closest('.card'):$('#gTabs');if(el)el.scrollIntoView({behavior:'smooth',block:'start'})},60)}
 function gAfter(){
   const tab=S.ui.gTab||'heart',ds=gDays(),lab=ds.map(d=>fmtDateShort(d)),H=d=>S.health[d]||{};
   const xs={ticks:{maxTicksLimit:10,autoSkip:true},grid:{display:false}};
@@ -2649,18 +2650,22 @@ function gymCards(t){
   Object.values(groups).forEach(g=>cards.push({ex:{name:g.name,vel:g.vel,perStruct:false},extra:true,get:()=>g.recs}));
   return cards;
 }
-// forza stimata (1RM, formula di Epley) della serie migliore: carico × (1 + ripetizioni/30), ripetizioni da 1 a 12
-function e1rm(x){let b=null;x.sets.forEach(s=>{if(!(s.w>0)||!(s.reps>0)||s.reps>12)return;const v=s.reps===1?s.w:s.w*(1+s.reps/30);if(b==null||v>b)b=v});return b}
-// velocità media (MPV) delle serie fatte a un certo carico
-function mpvAt(x,w){const v=x.sets.map((s,i)=>s.w===w?x.st[i].mean:null).filter(v=>v!=null);return v.length?avgOf(v):null}
-const STCOL=['#338ced','#e76624','#00a888','#d28e05','#e24d8b'];
-function gymTrend(recs,f,weeks=6){const pts=recs.map(r=>({d:r.s.date,v:f(r)})).filter(p=>p.v!=null);if(!pts.length)return{last:null};const last=pts[pts.length-1],ref=pts.filter(p=>p.d<=addDays(last.d,-7*weeks)).pop()||pts[0];return{last,ref:ref===last?null:ref}}
-function gymDelta(t,unit,dec,up=1){if(!t.last||!t.ref)return'<span class="mut">primo dato</span>';const d=t.last.v-t.ref.v,pc=t.ref.v?d/t.ref.v*100:0,same=Math.abs(pc)<1;
-  return `<span class="${same?'mut':d*up>0?'text-green-300':'text-amber-300'}">${same?'stabile':(d>0?'▲ +':'▼ ')+fmtN(Math.abs(d),dec)+unit} <span class="mut">dal ${fmtDateShort(t.ref.d)}</span></span>`}
+// ---------- progressione settimanale: carico di lavoro e ripetizioni ----------
+// per ogni settimana: la seduta con il carico più alto; di quella, le serie fatte a quel carico
+function gymWeeks(recs){
+  const by={};recs.forEach(r=>{const ws=weekStart(r.s.date),top=r.x.maxW||0,S0=r.x.sets.map((s,i)=>({...s,mpv:r.x.st[i]&&r.x.st[i].mean})).filter(s=>(s.w||0)===top&&s.reps>0);
+    const reps=S0.map(s=>s.reps),cand={ws,date:r.s.date,id:r.s.id,w:top,n:S0.length,reps,rep:reps.length?avgOf(reps):0,totReps:sum(r.x.sets.map(s=>s.reps||0)),ton:r.x.ton,mpv:avgOf(S0.map(s=>s.mpv).filter(v=>v!=null)),struttura:r.s.struttura,desc:r.x.desc};
+    const o=by[ws];if(!o||cand.w>o.w||(cand.w===o.w&&cand.rep>o.rep))by[ws]=cand});
+  return Object.values(by).sort((a,b)=>a.ws<b.ws?-1:1);
+}
+const repTxt=w=>{if(!w||!w.n)return'—';const lo=Math.min(...w.reps),hi=Math.max(...w.reps);return `${w.n}×${lo===hi?lo:lo+'–'+hi}`};
+const kgTxt=v=>fmtN(v,v%1?1:0);
+function gymCmp(W){if(W.length<2)return null;const last=W[W.length-1],ref=W.filter(x=>x.ws<=addDays(last.ws,-35)).pop()||W[0];return ref===last?null:{last,ref,dw:last.w-ref.w,dr:last.rep-ref.rep}}
+const dTxt=(d,u,dec=0)=>Math.abs(d)<(dec?0.05:0.5)?'<span class="mut">uguale</span>':`<span class="${d>0?'text-green-300':'text-amber-300'}">${d>0?'▲ +':'▼ '}${fmtN(Math.abs(d),dec)}${u}</span>`;
 function vGym(){
   const gyms=S.sessions.filter(s=>s.kind==='gym');
   const T=S.settings.templates;if(!S.ui.gymTpl||!tplById(S.ui.gymTpl))S.ui.gymTpl=T[0]?.id;
-  let html=H('Pesi & VBT','Per ogni esercizio: forza stimata (1RM), carico massimo e, con Vitruve, la velocità a un carico di riferimento. Se a parità di peso la velocità sale, sei più forte.');
+  let html=H('Pesi & VBT','Progressione settimana per settimana: carico di lavoro (il peso più alto della settimana) e ripetizioni fatte a quel carico.');
   if(!gyms.length)return html+empty('Nessuna seduta di pesi caricata.');
   html+=`<div class="flex flex-wrap gap-2 mb-4">${T.map(t=>`<button class="btn ${S.ui.gymTpl===t.id?'btn-p':''}" onclick="S.ui.gymTpl='${t.id}';render()">${esc(t.name)} <span class="text-xs opacity-70">(${gyms.filter(s=>s.templateId===t.id).length})</span></button>`).join('')}</div>`;
   const t=tplById(S.ui.gymTpl);if(!t)return html;
@@ -2670,26 +2675,28 @@ function vGym(){
     const all=c.get(null);
     html+=`<div class="card mb-4" ${c.extra?'style="border-style:dashed"':''}><div class="flex flex-wrap items-center gap-2 mb-3"><h3 class="font-bold text-lg">${c.extra?'':(ei+1)+'. '}${esc(ex.name)}</h3>${c.extra?'<span class="badge b-warn">fuori scheda</span>':''}${ex.vel?'<span class="badge b-acc">VBT</span>':''}<span class="text-xs mut">${all.length} sedute</span></div>`;
     if(!all.length){html+='<div class="mut text-sm">Nessun dato.</div></div>';return}
-    const loaded=all.some(r=>r.x.maxW>0);
-    if(!loaded){const tr=gymTrend(all,r=>sum(r.x.sets.map(s=>s.reps||0)));html+=`<div class="gstat"><div class="lbl">Ripetizioni totali (corpo libero)</div><div class="v">${tr.last?tr.last.v:'—'}</div><div class="text-xs">${gymDelta(tr,'',0)}</div></div><div class="chartbox sm mt-3"><canvas id="chG_${ei}"></canvas></div></div>`;return}
-    // carico di riferimento per la velocità: il peso usato più spesso nelle ultime 8 settimane
-    const lastD=all[all.length-1].s.date,rec8=all.filter(r=>r.s.date>=addDays(lastD,-56));const cnt={};rec8.forEach(r=>r.x.sets.forEach((s,i)=>{if(s.w>0&&r.x.st[i].mean!=null)cnt[s.w]=(cnt[s.w]||0)+1}));
-    const refW=ex.vel?+(Object.entries(cnt).sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]||[null])[0]:null;S.ui['gymRef'+ei]=refW;
-    const t1=gymTrend(all,r=>e1rm(r.x)),t2=gymTrend(all,r=>r.x.maxW||null),t3=refW?gymTrend(all,r=>mpvAt(r.x,refW)):null;
-    html+=`<div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
-      <div class="gstat"><div class="lbl">Forza stimata (1RM)</div><div class="v">${t1.last?fmtN(t1.last.v,0)+' <small>kg</small>':'—'}</div><div class="text-xs">${gymDelta(t1,' kg',0)}</div></div>
-      <div class="gstat"><div class="lbl">Carico massimo</div><div class="v">${t2.last?fmtN(t2.last.v,t2.last.v%1?1:0)+' <small>kg</small>':'—'}</div><div class="text-xs">${gymDelta(t2,' kg',1)}</div></div>
-      ${refW?`<div class="gstat"><div class="lbl">Velocità a ${fmtN(refW,refW%1?1:0)} kg</div><div class="v">${t3.last?fmtN(t3.last.v,2)+' <small>m/s</small>':'—'}</div><div class="text-xs">${gymDelta(t3,' m/s',2)}</div></div>`:`<div class="gstat"><div class="lbl">Volume ultima seduta</div><div class="v">${fmtN(all[all.length-1].x.ton)} <small>kg</small></div><div class="text-xs mut">${esc(all[all.length-1].x.desc)}</div></div>`}</div>
-      <div class="grid ${refW?'lg:grid-cols-2':''} gap-4"><div><div class="text-sm font-semibold mb-1">Forza stimata e carico massimo${ex.perStruct?' · per struttura':''}</div><div class="chartbox sm"><canvas id="chG_${ei}"></canvas></div></div>
-      ${refW?`<div><div class="text-sm font-semibold mb-1">Velocità media a ${fmtN(refW,refW%1?1:0)} kg</div><div class="chartbox sm"><canvas id="chV_${ei}"></canvas></div></div>`:''}</div>
-      <details class="mt-3"><summary class="text-sm text-cyan-300 cursor-pointer">Tutte le sedute</summary><div class="tw mt-2"><table class="tbl"><thead><tr><th>Data</th><th>Strutt.</th><th>Serie</th><th>1RM stim.</th>${ex.vel?'<th>MPV top</th><th>ΔMPV max</th>':'<th>Volume</th>'}</tr></thead><tbody>
-      ${all.slice().reverse().map(r=>`<tr class="cursor-pointer" onclick="openSession('${r.s.id}')"><td class="whitespace-nowrap">${fmtDateShort(r.s.date)}</td><td>${esc(r.s.struttura||'')}</td><td class="whitespace-nowrap">${esc(r.x.desc)}</td><td>${e1rm(r.x)?fmtN(e1rm(r.x),0):'—'}</td>
-        ${ex.vel?`<td>${r.x.mpvTop!=null?fmtN(r.x.mpvTop,2)+' m/s':'—'}</td><td>${r.x.lossMax!=null?`<span class="badge ${r.x.lossMax>S.settings.mpvThreshold&&S.settings.mpvFlag?'b-bad':''}">${fmtN(r.x.lossMax,1)}%</span>`:'—'}</td>`:`<td>${fmtN(r.x.ton)} kg</td>`}</tr>`).join('')}</tbody></table></div>
-      ${ex.vel?`<div class="text-xs mut mt-2">ΔMPV = calo di velocità dentro la serie: sotto il 10–15% poca fatica, oltre il 20–25% fatica alta.</div>`:''}</details></div>`;
+    const groups=ex.perStruct?S.settings.structures.map(st=>[st,all.filter(r=>r.s.struttura===st)]).filter(g=>g[1].length):[[null,all]];
+    const bw=!all.some(r=>r.x.maxW>0);
+    groups.forEach(([st,rs],gi)=>{const W=gymWeeks(rs),last=W[W.length-1],cmp=gymCmp(W);
+      html+=`${st?`<div class="font-semibold mt-1 mb-2" style="color:${STCOL[gi%STCOL.length]}">${esc(st)}</div>`:''}
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-3">
+        ${bw?'':`<div class="gstat"><div class="lbl">Carico di lavoro</div><div class="v">${kgTxt(last.w)} <small>kg</small></div><div class="text-xs">${cmp?`${dTxt(cmp.dw,' kg',cmp.dw%1?1:0)} <span class="mut">dalla sett. del ${fmtDateShort(cmp.ref.ws)}</span>`:'<span class="mut">prima settimana</span>'}</div></div>`}
+        <div class="gstat"><div class="lbl">${bw?'Serie × ripetizioni':'Serie × ripetizioni a quel carico'}</div><div class="v">${repTxt(last)}</div><div class="text-xs">${cmp?`${dTxt(cmp.dr,' rip. a serie',cmp.dr%1?1:0)}`:'<span class="mut">prima settimana</span>'}</div></div>
+        <div class="gstat ${bw?'':'col-span-2 sm:col-span-1'}"><div class="lbl">Ultima settimana</div><div class="v" style="font-size:20px">${fmtDateShort(last.ws)}</div><div class="text-xs mut">${esc(last.desc)}</div></div></div>
+      <div class="grid ${bw?'':'lg:grid-cols-2'} gap-4 mb-2">${bw?'':`<div><div class="text-sm font-semibold mb-1">Carico di lavoro per settimana <span class="mut font-normal">· sopra ogni punto serie × ripetizioni</span></div><div class="chartbox sm"><canvas id="chG_${ei}_${gi}"></canvas></div></div>`}
+        <div><div class="text-sm font-semibold mb-1">Ripetizioni per serie${bw?'':' a quel carico'} ${bw?'':'<span class="mut font-normal">· in arancione le settimane con un carico diverso dalla precedente</span>'}</div><div class="chartbox sm"><canvas id="chR_${ei}_${gi}"></canvas></div></div></div>
+      <details class="mb-2"><summary class="text-sm text-cyan-300 cursor-pointer">Settimana per settimana</summary><div class="tw mt-2"><table class="tbl"><thead><tr><th>Settimana</th>${bw?'':'<th>Carico</th>'}<th>Serie × rip.</th><th>Variazione</th>${ex.vel?'<th>MPV a quel carico</th>':''}<th>Seduta</th></tr></thead><tbody>
+        ${W.map((w,i)=>{const p=W[i-1];return `<tr class="cursor-pointer" onclick="openSession('${w.id}')"><td class="whitespace-nowrap">${fmtDateShort(w.ws)}</td>${bw?'':`<td><b>${kgTxt(w.w)} kg</b></td>`}<td>${repTxt(w)}</td>
+          <td class="text-xs">${p?[bw?'':dTxt(w.w-p.w,' kg',(w.w-p.w)%1?1:0),dTxt(w.rep-p.rep,' rip.',(w.rep-p.rep)%1?1:0)].filter(Boolean).join(' · '):'<span class="mut">—</span>'}</td>${ex.vel?`<td>${w.mpv!=null?fmtN(w.mpv,2)+' m/s':'—'}</td>`:''}<td class="text-xs mut whitespace-nowrap">${fmtDateShort(w.date)} ›</td></tr>`}).reverse().join('')}</tbody></table></div></details>`});
+    html+='</div>';
   });
-  html+=`<div class="card mb-4"><h3 class="font-bold mb-2">Tonnellaggio settimanale</h3><div class="text-xs mut mb-2">Chili sollevati in totale (carico × ripetizioni). Tocca una barra per aprire il Registro.</div><div class="chartbox sm"><canvas id="chTon"></canvas></div></div>`;
+  html+=`<div class="card mb-4"><h3 class="font-bold mb-2">Tonnellaggio settimanale</h3><div class="text-xs mut mb-2">Chili sollevati in totale (carico × ripetizioni), tutte le schede. Tocca una barra per aprire il Registro.</div><div class="chartbox sm"><canvas id="chTon"></canvas></div></div>`;
   return html;
 }
+const STCOL=['#338ced','#e76624','#00a888','#d28e05','#e24d8b'];
+// etichette "serie×rip" sopra i punti del grafico del carico
+const repLabelPlugin={id:'repLabels',afterDatasetsDraw(ch){const L=ch.config.options.repLabels;if(!L)return;const c=ch.ctx;c.save();c.font='600 11px Manrope, system-ui, sans-serif';c.fillStyle='#cfe2ee';c.textAlign='center';
+  ch.data.datasets.forEach((ds,di)=>{const m=ch.getDatasetMeta(di);if(m.hidden)return;m.data.forEach((pt,i)=>{const t=L[di]&&L[di][i];if(t&&pt&&!pt.skip){c.lineWidth=4;c.strokeStyle='rgba(3,18,33,.95)';c.lineJoin='round';c.strokeText(t,pt.x,pt.y-12);c.fillText(t,pt.x,pt.y-12)}})});c.restore()}};
 afterRender.gym=()=>{
   const gyms=S.sessions.filter(s=>s.kind==='gym');if(!gyms.length)return;
   const wk={};gyms.forEach(s=>{const k=weekStart(s.date);wk[k]=(wk[k]||0)+derive(s).ton});
@@ -2697,21 +2704,16 @@ afterRender.gym=()=>{
   mkChart('chTon',{type:'bar',data:{labels:ks.map(k=>fmtDateShort(k)),datasets:[{label:'kg totali',data:ks.map(k=>Math.round(wk[k])),backgroundColor:'#338ced',borderRadius:4}]},
     options:{onClick:()=>setTimeout(()=>{S.ui.regFilter='gym';go('registry')},0),plugins:{legend:{display:false},tooltip:{callbacks:{title:it=>'Settimana dal '+it[0].label,label:c=>`${fmtN(c.raw)} kg`}}},scales:{x:{grid:{display:false}},y:axis('kg')}}});
   const t=tplById(S.ui.gymTpl);if(!t)return;
-  gymCards(t).forEach((c,ei)=>{const ex=c.ex,all=c.get(null);if(!all.length||!$('#chG_'+ei))return;
-    const open=(e,els,ch,list)=>{const p=els[0];if(!p)return;const r=list[p.datasetIndex]&&list[p.datasetIndex][p.index];if(r&&r.id)setTimeout(()=>openSession(r.id),0)};
-    if(!all.some(r=>r.x.maxW>0)){const pts=all.map(r=>({x:r.s.date,y:sum(r.x.sets.map(s=>s.reps||0)),id:r.s.id}));
-      mkChart('chG_'+ei,{type:'line',data:{datasets:[{label:'Ripetizioni',data:pts,borderColor:'#7fe6ff',backgroundColor:'#7fe6ff',pointRadius:4,borderWidth:2}]},options:{parsing:false,onClick:(e,els,ch)=>open(e,els,ch,[pts]),plugins:{legend:{display:false}},scales:{x:{type:'category',labels:pts.map(p=>p.x),ticks:{callback:(v,i)=>fmtDateShort(pts[i].x)},grid:{display:false}},y:axis('rip.')}}});return}
-    const dates=[...new Set(all.map(r=>r.s.date))].sort(),lab=dates.map(fmtDateShort);
-    const groups=ex.perStruct?S.settings.structures.map((st,i)=>[st,STCOL[i%STCOL.length],all.filter(r=>r.s.struttura===st)]).filter(g=>g[2].length):[[null,'#7fe6ff',all]];
-    const lists=[],sets=[];
-    groups.forEach(([st,col,rs])=>{const byD={};rs.forEach(r=>{byD[r.s.date]=r});
-      lists.push(dates.map(d=>byD[d]?{id:byD[d].s.id}:null));sets.push({label:`1RM stimato${st?' · '+st:''}`,data:dates.map(d=>byD[d]&&e1rm(byD[d].x)?+e1rm(byD[d].x).toFixed(1):null),borderColor:col,backgroundColor:col,borderWidth:2.5,pointRadius:4,pointHoverRadius:6,tension:.25,spanGaps:true});
-      lists.push(dates.map(d=>byD[d]?{id:byD[d].s.id}:null));sets.push({label:`Carico max${st?' · '+st:''}`,data:dates.map(d=>byD[d]?byD[d].x.maxW||null:null),borderColor:col,backgroundColor:'rgba(3,18,33,.9)',borderWidth:2,pointRadius:4,pointStyle:'rectRot',showLine:false,spanGaps:true})});
-    mkChart('chG_'+ei,{type:'line',data:{labels:lab,datasets:sets},options:{interaction:{mode:'index',intersect:false},onClick:(e,els,ch)=>{const p=ch.getElementsAtEventForMode(e,'index',{intersect:false},true)[0];if(p){const r=lists.map(l=>l[p.index]).find(Boolean);if(r)setTimeout(()=>openSession(r.id),0)}},
-      plugins:{legend:{display:true,labels:{boxWidth:10}},tooltip:{callbacks:{label:c=>c.raw==null?'':`${c.dataset.label}: ${fmtN(c.raw,c.raw%1?1:0)} kg`}}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:8}},y:axis('kg','left',{beginAtZero:false})}}});
-    const refW=S.ui['gymRef'+ei];if(refW&&$('#chV_'+ei)){const pts=all.map(r=>({d:r.s.date,v:mpvAt(r.x,refW),id:r.s.id})).filter(p=>p.v!=null);
-      mkChart('chV_'+ei,{type:'line',data:{labels:pts.map(p=>fmtDateShort(p.d)),datasets:[{label:'MPV',data:pts.map(p=>+p.v.toFixed(3)),borderColor:'#f5c983',backgroundColor:'#f5c983',borderWidth:2.5,pointRadius:4,pointHoverRadius:6,tension:.25}]},
-        options:{onClick:(e,els)=>{const p=els[0]&&pts[els[0].index];if(p)setTimeout(()=>openSession(p.id),0)},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${fmtN(c.raw,2)} m/s a ${fmtN(refW,refW%1?1:0)} kg`}}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:8}},y:axis('m/s','left',{beginAtZero:false})}}})}
+  gymCards(t).forEach((c,ei)=>{const ex=c.ex,all=c.get(null);if(!all.length)return;
+    const groups=ex.perStruct?S.settings.structures.map(st=>[st,all.filter(r=>r.s.struttura===st)]).filter(g=>g[1].length):[[null,all]];
+    groups.forEach(([st,rs],gi)=>{const W=gymWeeks(rs),col=st?STCOL[gi%STCOL.length]:'#7fe6ff',lab=W.map(w=>fmtDateShort(w.ws));
+      const click=(e,els,ch)=>{const p=ch.getElementsAtEventForMode(e,'index',{intersect:false},true)[0];if(p&&W[p.index])setTimeout(()=>openSession(W[p.index].id),0)};
+      const tip={callbacks:{title:it=>'Settimana dal '+it[0].label,afterBody:it=>{const w=W[it[0].dataIndex];return w?[`${repTxt(w)} a ${kgTxt(w.w)} kg`,`Seduta del ${fmtDateShort(w.date)}: ${w.desc}`]:[]}}};
+      if($(`#chG_${ei}_${gi}`))mkChart(`chG_${ei}_${gi}`,{type:'line',plugins:[repLabelPlugin],data:{labels:lab,datasets:[{label:'Carico (kg)',data:W.map(w=>w.w),borderColor:col,backgroundColor:col,borderWidth:2.5,pointRadius:5,pointHoverRadius:7,stepped:false,tension:0}]},
+        options:{repLabels:[W.map(repTxt)],onClick:click,layout:{padding:{top:16}},plugins:{legend:{display:false},tooltip:{...tip,callbacks:{...tip.callbacks,label:c=>`Carico: ${kgTxt(c.raw)} kg`}}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:10}},y:axis('kg','left',{beginAtZero:false,grace:'12%'})}}});
+      if($(`#chR_${ei}_${gi}`))mkChart(`chR_${ei}_${gi}`,{type:'bar',data:{labels:lab,datasets:[{label:'Ripetizioni per serie',data:W.map(w=>+w.rep.toFixed(1)),backgroundColor:W.map((w,i)=>i&&W[i-1].w!==w.w?'#d28e05':col),borderRadius:4}]},
+        options:{onClick:click,plugins:{legend:{display:false},tooltip:{...tip,callbacks:{...tip.callbacks,label:c=>`${fmtN(c.raw,c.raw%1?1:0)} ripetizioni a serie`}}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:10}},y:axis('rip.','left',{beginAtZero:true,ticks:{precision:0}})}}});
+    });
   });
 };
 
